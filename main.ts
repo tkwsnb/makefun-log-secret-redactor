@@ -1,72 +1,65 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const LOCAL = new Uint8Array(256);
-const DOMAIN = new Uint8Array(256);
-const LETTER = new Uint8Array(256);
-for (let c = 65; c <= 90; c++) LOCAL[c] = DOMAIN[c] = LETTER[c] = 1;
-for (let c = 97; c <= 122; c++) LOCAL[c] = DOMAIN[c] = LETTER[c] = 1;
-for (let c = 48; c <= 57; c++) LOCAL[c] = DOMAIN[c] = 1;
-LOCAL[46] = LOCAL[95] = LOCAL[37] = LOCAL[43] = LOCAL[45] = 1;
-DOMAIN[46] = DOMAIN[45] = 1;
+const isLocal = new Uint8Array(256);
+const isDomain = new Uint8Array(256);
+const isLetter = new Uint8Array(256);
+for (let c = 65; c <= 90; c++) isLocal[c] = isDomain[c] = isLetter[c] = 1;
+for (let c = 97; c <= 122; c++) isLocal[c] = isDomain[c] = isLetter[c] = 1;
+for (let c = 48; c <= 57; c++) isLocal[c] = isDomain[c] = 1;
+isLocal[46] = isLocal[95] = isLocal[37] = isLocal[43] = isLocal[45] = 1;
+isDomain[46] = isDomain[45] = 1;
 
-function redactEmails(s) {
-  const n = s.length;
-  let pos = 0;
-  let searchFrom = 0;
-  const parts = [];
-
+function redactEmails(text) {
+  const len = text.length;
+  let cursor = 0;
+  let searchIdx = 0;
+  let chunks = null;
   for (;;) {
-    const p = s.indexOf('@', searchFrom);
-    if (p === -1) break;
-
-    let localStart = p;
-    while (localStart > pos && LOCAL[s.charCodeAt(localStart - 1)]) localStart--;
-    if (localStart === p) {
-      searchFrom = p + 1;
+    const at = text.indexOf('@', searchIdx);
+    if (at === -1) break;
+    let start = at;
+    while (start > cursor && isLocal[text.charCodeAt(start - 1)]) start--;
+    if (start === at) {
+      searchIdx = at + 1;
       continue;
     }
-
-    let q = p + 1;
-    while (q < n && DOMAIN[s.charCodeAt(q)]) q++;
-
-    let dot = -1;
-    for (let i = q - 3; i > p + 1; i--) {
-      if (s.charCodeAt(i) === 46 && LETTER[s.charCodeAt(i + 1)] && LETTER[s.charCodeAt(i + 2)]) {
-        dot = i;
+    let domainEnd = at + 1;
+    while (domainEnd < len && isDomain[text.charCodeAt(domainEnd)]) domainEnd++;
+    let dotIdx = -1;
+    for (let i = domainEnd - 3; i > at + 1; i--) {
+      if (text.charCodeAt(i) === 46 && isLetter[text.charCodeAt(i + 1)] && isLetter[text.charCodeAt(i + 2)]) {
+        dotIdx = i;
         break;
       }
     }
-    if (dot === -1) {
-      searchFrom = p + 1;
+    if (dotIdx === -1) {
+      searchIdx = at + 1;
       continue;
     }
-
-    let end = dot + 3;
-    while (end < q && LETTER[s.charCodeAt(end)]) end++;
-
-    parts.push(s.slice(pos, localStart), '[EMAIL]');
-    pos = end;
-    searchFrom = end;
+    let matchEnd = dotIdx + 3;
+    while (matchEnd < domainEnd && isLetter[text.charCodeAt(matchEnd)]) matchEnd++;
+    if (chunks === null) chunks = [];
+    chunks.push(text.slice(cursor, start), '[EMAIL]');
+    cursor = searchIdx = matchEnd;
   }
-
-  if (parts.length === 0) return s;
-  parts.push(s.slice(pos));
-  return parts.join('');
+  if (chunks === null) return text;
+  chunks.push(text.slice(cursor));
+  return chunks.join('');
 }
 
-const name = readdirSync('/input').find((f) => f.endsWith('.in'));
-const outPath = '/output/' + name.slice(0, -3) + '.out';
-const afterKeys = readFileSync('/input/' + name, 'latin1')
-  .replace(/(?:sk|pk|mfk)_[A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-]*/g, '[KEY]');
-const afterEmails = redactEmails(afterKeys);
-const out = afterEmails
-  .replace(/\b[0-9][0-9][0-9][0-9][- ]?[0-9][0-9][0-9][0-9][- ]?[0-9][0-9][0-9][0-9][- ]?[0-9][0-9][0-9][0-9]\b/g, '[CARD]');
-
-const buf = Buffer.from(out, 'latin1');
+const inputName = readdirSync('/input').find((f) => f.endsWith('.in'));
+const outPath = '/output/' + inputName.slice(0, -3) + '.out';
+const outBuf = Buffer.from(
+  redactEmails(
+    readFileSync('/input/' + inputName, 'latin1')
+      .replace(/(?:sk|pk|mfk)_[A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-]*/g, '[KEY]')
+  ).replace(/\b[0-9][0-9][0-9][0-9][- ]?[0-9][0-9][0-9][0-9][- ]?[0-9][0-9][0-9][0-9][- ]?[0-9][0-9][0-9][0-9]\b/g, '[CARD]'),
+  'latin1'
+);
 try {
-  writeFileSync(outPath, buf);
+  writeFileSync(outPath, outBuf);
 } catch (err) {
   if (err?.code !== 'ENOENT') throw err;
   mkdirSync('/output', { recursive: true });
-  writeFileSync(outPath, buf);
+  writeFileSync(outPath, outBuf);
 }
